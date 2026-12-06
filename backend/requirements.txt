@@ -1,0 +1,19 @@
+fastapi==0.141.1
+uvicorn==0.52.1
+scikit-learn>=1.4
+pandas>=2.0
+numpy>=1.26
+shap>=0.44
+joblib>=1.3
+python-multipart>=0.0.9
+sqlalchemy>=2.0
+
+# --- Telegram companion bot (optional module: backend/telegram_bot/) ---
+python-telegram-bot>=21.0
+httpx>=0.27
+faster-whisper>=1.0        # local speech-to-text for voice notes (needs ffmpeg installed)
+gTTS>=2.5                  # generic non-sensitive audio notification (needs internet)
+pytesseract>=0.3.10        # OCR for photographed lab reports (needs tesseract-ocr installed)
+Pillow>=10.0
+pdfplumber>=0.11           # text extraction for PDF lab reports
+anthropic>=0.34            # optional; patient report images are never sent to external vision APIs

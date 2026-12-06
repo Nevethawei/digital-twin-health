@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>HealthSync AI — Patient Digital Twin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+  <script src="/js/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="HealthSync AI home">
+      <span class="brand-mark" aria-hidden="true">+</span>
+      <span class="brand-copy">
+        <strong>HealthSync AI</strong>
+        <span>Patient Digital Twin</span>
+      </span>
+    </a>
+    <div class="topbar-actions">
+      <span class="connection-status"><i></i> Connected to care workspace</span>
+      <button class="button button-primary" id="openPatientModal" type="button">
+        <span aria-hidden="true">＋</span> Register New Patient
+      </button>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-section patient-directory">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">WORKSPACE</p>
+            <h2>Patients <span id="patientCount" class="count-pill">0</span></h2>
+          </div>
+          <button class="icon-button" id="refreshPatients" type="button" aria-label="Refresh patients" title="Refresh">↻</button>
+        </div>
+        <label class="search-box">
+          <span aria-hidden="true">⌕</span>
+          <input id="patientSearch" type="search" placeholder="Search patients…" autocomplete="off">
+        </label>
+        <div class="patient-list" id="patientList" aria-live="polite">
+          <p class="empty-hint">Loading patients…</p>
+        </div>
+      </div>
+
+      <section class="sidebar-section profile-card" id="profileCard">
+        <p class="eyebrow">PATIENT PROFILE</p>
+        <div class="profile-placeholder">
+          <span class="avatar avatar-large">?</span>
+          <p>Select a patient to view their profile.</p>
+        </div>
+        <div class="profile-content hidden" id="profileContent">
+          <div class="profile-heading">
+            <span class="avatar avatar-large" id="profileAvatar">—</span>
+            <div>
+              <h3 id="profileName">—</h3>
+              <p id="profileMeta">—</p>
+            </div>
+          </div>
+          <div class="profile-details">
+            <span>Conditions</span>
+            <strong id="profileConditions">None recorded</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="health-index-card" id="healthIndexCard">
+        <div class="index-card-top">
+          <div>
+            <p class="eyebrow">TWIN HEALTH INDEX</p>
+            <p class="index-caption">Composite wellness score</p>
+          </div>
+          <span class="index-symbol" aria-hidden="true">✦</span>
+        </div>
+        <div class="index-score-row">
+          <strong id="twinIndexValue">—</strong>
+          <span class="index-out-of">/ 100</span>
+          <span class="status-badge status-neutral" id="healthStatus">Awaiting patient</span>
+        </div>
+        <div class="index-track"><span id="indexProgress"></span></div>
+        <p class="index-footnote">Based on current predicted risk profile</p>
+      </section>
+      <p class="sidebar-disclaimer">Decision-support information only. Not a diagnosis.</p>
+    </aside>
+
+    <section class="workspace">
+      <div class="welcome-state" id="welcomeState">
+        <div class="welcome-icon" aria-hidden="true">✚</div>
+        <p class="eyebrow">DOCTOR DASHBOARD</p>
+        <h1>Your patient care, in one view.</h1>
+        <p>Choose a patient from your workspace or register a new patient to explore their digital twin.</p>
+        <button class="button button-primary" id="welcomeRegister" type="button">＋ Register New Patient</button>
+      </div>
+
+      <div class="dashboard hidden" id="dashboard">
+        <div class="patient-heading">
+          <div>
+            <p class="eyebrow">PATIENT DIGITAL TWIN <span class="heading-dot">·</span> <span id="todayLabel"></span></p>
+            <h1 id="pagePatientName">Patient overview</h1>
+            <p class="patient-subtitle" id="pagePatientMeta"></p>
+          </div>
+          <span class="live-pill"><i></i> Twin up to date</span>
+        </div>
+
+        <nav class="dashboard-tabs" aria-label="Patient dashboard sections" role="tablist">
+          <button class="dashboard-tab active" role="tab" aria-selected="true" data-panel="overview">Overview &amp; Risk</button>
+          <button class="dashboard-tab" role="tab" aria-selected="false" data-panel="explain">SHAP Explainability</button>
+          <button class="dashboard-tab" role="tab" aria-selected="false" data-panel="simulator">What-If Simulator</button>
+          <button class="dashboard-tab" role="tab" aria-selected="false" data-panel="forecast">30d / 6m / 1y Forecast</button>
+          <button class="dashboard-tab" role="tab" aria-selected="false" data-panel="vitals">Update Vitals &amp; Lifestyle</button>
+          <button class="dashboard-tab" role="tab" aria-selected="false" data-panel="notes">Patient Notes</button>
+        </nav>
+
+        <section class="tab-panel" id="panel-overview" role="tabpanel">
+          <div class="panel-intro">
+            <div>
+              <p class="eyebrow">CURRENT SNAPSHOT</p>
+              <h2>Risk overview</h2>
+            </div>
+            <span class="updated-label" id="lastUpdated">Latest patient data</span>
+          </div>
+          <div class="risk-grid">
+            <article class="risk-card risk-diabetes">
+              <div class="risk-card-heading"><span class="risk-icon">D</span><span class="risk-label">DIABETES</span><span class="risk-arrow">↗</span></div>
+              <strong class="risk-value" id="diabetesValue">—</strong>
+              <div class="risk-track"><span id="diabetesBar"></span></div>
+              <p id="diabetesCaption">Predicted probability</p>
+            </article>
+            <article class="risk-card risk-heart">
+              <div class="risk-card-heading"><span class="risk-icon">H</span><span class="risk-label">HEART DISEASE</span><span class="risk-arrow">↗</span></div>
+              <strong class="risk-value" id="heartValue">—</strong>
+              <div class="risk-track"><span id="heartBar"></span></div>
+              <p id="heartCaption">Predicted probability</p>
+            </article>
+            <article class="risk-card risk-stroke">
+              <div class="risk-card-heading"><span class="risk-icon">S</span><span class="risk-label">STROKE</span><span class="risk-arrow">↗</span></div>
+              <strong class="risk-value" id="strokeValue">—</strong>
+              <div class="risk-track"><span id="strokeBar"></span></div>
+              <p id="strokeCaption">Predicted probability</p>
+            </article>
+          </div>
+          <article class="surface-card summary-card">
+            <div class="card-title-row">
+              <div class="title-with-icon"><span class="summary-icon">✦</span><div><p class="eyebrow">HEALTHSYNC INSIGHT</p><h3>AI plain-language summary</h3></div></div>
+              <button class="button button-quiet button-small" id="refreshSummary" type="button">Refresh summary</button>
+            </div>
+            <p class="summary-text" id="summaryText">Select a patient to generate a plain-language overview.</p>
+            <p class="medical-note">For informational support only. Review alongside clinical judgment.</p>
+          </article>
+          <div class="snapshot-grid">
+            <article class="surface-card">
+              <div class="card-title-row"><div><p class="eyebrow">LATEST MEASUREMENTS</p><h3>Vitals at a glance</h3></div><button class="text-button" data-go-tab="vitals" type="button">Update →</button></div>
+              <div class="vital-grid">
+                <div class="vital-item"><span>Glucose</span><strong id="vitalGlucose">—</strong><small>mg/dL</small></div>
+                <div class="vital-item"><span>Blood pressure</span><strong id="vitalBp">—</strong><small>mmHg</small></div>
+                <div class="vital-item"><span>Cholesterol</span><strong id="vitalCholesterol">—</strong><small>mg/dL</small></div>
+                <div class="vital-item"><span>BMI</span><strong id="vitalBmi">—</strong><small>kg/m²</small></div>
+              </div>
+            </article>
+            <article class="surface-card snapshot-wearable">
+              <p class="eyebrow">CONNECTED WEARABLE</p><h3>Daily snapshot</h3>
+              <div class="wearable-line"><span>Resting heart rate</span><strong id="wearableHeartRate">—</strong></div>
+              <div class="wearable-line"><span>Daily steps</span><strong id="wearableSteps">—</strong></div>
+              <div class="wearable-line"><span>Sleep</span><strong id="wearableSleep">—</strong></div>
+              <div class="wearable-line"><span>Blood oxygen</span><strong id="wearableSpo2">—</strong></div>
+            </article>
+          </div>
+        </section>
+
+        <section class="tab-panel hidden" id="panel-explain" role="tabpanel">
+          <div class="panel-intro">
+            <div><p class="eyebrow">MODEL TRANSPARENCY</p><h2>What is influencing this score?</h2><p class="panel-description">SHAP contributions show which patient factors are pushing predicted risk up or down.</p></div>
+            <label class="select-field">Disease<select id="explainTarget"><option value="diabetes">Diabetes</option><option value="heart_disease">Heart disease</option><option value="stroke">Stroke</option></select></label>
+          </div>
+          <article class="surface-card chart-card">
+            <div class="chart-legend"><span><i class="legend-up"></i>Increases risk</span><span><i class="legend-down"></i>Decreases risk</span></div>
+            <div class="chart-wrap explain-chart-wrap"><canvas id="explainChart" aria-label="SHAP factors bar chart"></canvas></div>
+            <p class="chart-footnote">Factors are ordered by contribution magnitude for this patient.</p>
+          </article>
+        </section>
+
+        <section class="tab-panel hidden" id="panel-simulator" role="tabpanel">
+          <div class="panel-intro"><div><p class="eyebrow">SCENARIO PLANNER</p><h2>What-if simulator</h2><p class="panel-description">Explore hypothetical changes without altering the patient’s saved record.</p></div></div>
+          <form id="simulatorForm" class="surface-card simulator-card">
+            <div class="simulator-section">
+              <div class="form-section-heading"><span class="step-number">01</span><div><h3>Risk factors</h3><p>Adjust values from the current baseline.</p></div></div>
+              <div class="slider-grid">
+                <label class="range-field"><span>Glucose change <output id="simGlucoseOutput">0 mg/dL</output></span><input id="simGlucose" type="range" min="-50" max="50" step="5" value="0"></label>
+                <label class="range-field"><span>Systolic BP change <output id="simBpOutput">0 mmHg</output></span><input id="simBp" type="range" min="-30" max="30" step="2" value="0"></label>
+                <label class="range-field"><span>Cholesterol change <output id="simCholOutput">0 mg/dL</output></span><input id="simChol" type="range" min="-80" max="80" step="5" value="0"></label>
+                <label class="range-field"><span>BMI change <output id="simBmiOutput">0.0</output></span><input id="simBmi" type="range" min="-5" max="5" step="0.5" value="0"></label>
+                <label class="range-field"><span>Stress change <output id="simStressOutput">0 points</output></span><input id="simStress" type="range" min="-4" max="4" step="1" value="0"></label>
+              </div>
+            </div>
+            <div class="simulator-section">
+              <div class="form-section-heading"><span class="step-number">02</span><div><h3>Lifestyle scenario</h3><p>Try a new habit or activity level.</p></div></div>
+              <div class="slider-grid lifestyle-sliders">
+                <label class="range-field"><span>Exercise days per week <output id="simExerciseOutput">3 days</output></span><input id="simExerciseDays" type="range" min="0" max="7" step="1" value="3"></label>
+                <label class="range-field"><span>Sleep per night <output id="simSleepOutput">7 hours</output></span><input id="simSleep" type="range" min="4" max="10" step="0.5" value="7"></label>
+                <label class="toggle-field"><span><strong>Quit smoking</strong><small>Simulate a smoke-free lifestyle</small></span><input id="simQuitSmoking" type="checkbox"><i aria-hidden="true"></i></label>
+              </div>
+              <p class="inline-note">Sleep is shown as scenario context; it is not an input to the currently trained risk models. Exercise days map to the model’s activity categories.</p>
+            </div>
+            <div class="simulator-actions"><span class="inline-note">Scenarios are not saved to the patient record.</span><button class="button button-primary" id="runSimulation" type="submit">Run simulation <span aria-hidden="true">→</span></button></div>
+          </form>
+          <div class="surface-card sim-results hidden" id="simulationResults" aria-live="polite"></div>
+        </section>
+
+        <section class="tab-panel hidden" id="panel-forecast" role="tabpanel">
+          <div class="panel-intro"><div><p class="eyebrow">PROJECTED TRAJECTORY</p><h2>Risk forecast</h2><p class="panel-description">Compare projected disease risk and the derived Twin Health Index over time.</p></div></div>
+          <article class="surface-card chart-card forecast-card">
+            <div class="forecast-key">
+              <span><i class="key-diabetes"></i>Diabetes</span><span><i class="key-heart"></i>Heart disease</span><span><i class="key-stroke"></i>Stroke</span><span><i class="key-index"></i>Twin Health Index</span>
+            </div>
+            <div class="chart-wrap forecast-chart-wrap"><canvas id="forecastChart" aria-label="Risk and health index forecast line chart"></canvas></div>
+            <p class="chart-footnote">Forecasts are model projections and should be interpreted with clinical context.</p>
+          </article>
+        </section>
+
+        <section class="tab-panel hidden" id="panel-vitals" role="tabpanel">
+          <div class="panel-intro"><div><p class="eyebrow">PATIENT DATA</p><h2>Update vitals &amp; lifestyle</h2><p class="panel-description">New readings are added to the record; lifestyle settings are updated in place.</p></div></div>
+          <form id="recordForm" class="surface-card data-form">
+            <div class="form-section-heading"><span class="section-icon">⌁</span><div><h3>Health record</h3><p>Clinical measurements and lab values</p></div></div>
+            <div class="form-grid">
+              <label>Glucose <span>mg/dL</span><input name="glucose" type="number" min="0" step="0.1" value="100" required></label>
+              <label>Systolic blood pressure <span>mmHg</span><input name="blood_pressure_sys" type="number" min="0" step="1" value="120" required></label>
+              <label>Diastolic blood pressure <span>mmHg</span><input name="blood_pressure_dia" type="number" min="0" step="1" value="80" required></label>
+              <label>Cholesterol <span>mg/dL</span><input name="cholesterol" type="number" min="0" step="0.1" value="190" required></label>
+              <label>BMI <span>kg/m²</span><input name="bmi" type="number" min="0" step="0.1" value="24" required></label>
+              <label>Insulin <span>μU/mL</span><input name="insulin" type="number" min="0" step="0.1" value="80" required></label>
+            </div>
+            <button class="button button-primary" type="submit">Save health record</button>
+          </form>
+          <form id="wearableForm" class="surface-card data-form">
+            <div class="form-section-heading"><span class="section-icon">⌚</span><div><h3>Wearable reading</h3><p>Latest activity and recovery metrics</p></div></div>
+            <div class="form-grid">
+              <label>Resting heart rate <span>bpm</span><input name="heart_rate" type="number" min="0" step="1" value="72" required></label>
+              <label>Daily steps <span>steps</span><input name="steps" type="number" min="0" step="1" value="4000" required></label>
+              <label>Sleep <span>hours</span><input name="sleep_hours" type="number" min="0" max="24" step="0.1" value="7" required></label>
+              <label>Blood oxygen <span>SpO₂ %</span><input name="spo2" type="number" min="0" max="100" step="0.1" value="98" required></label>
+              <label>Calories <span>kcal</span><input name="calories" type="number" min="0" step="1" value="1800" required></label>
+            </div>
+            <button class="button button-primary" type="submit">Save wearable reading</button>
+          </form>
+          <form id="lifestyleForm" class="surface-card data-form">
+            <div class="form-section-heading"><span class="section-icon">✳</span><div><h3>Lifestyle profile</h3><p>Current habits and wellness factors</p></div></div>
+            <div class="form-grid">
+              <label>Smoking<select name="smoking"><option value="never">Never</option><option value="occasional">Occasional</option><option value="regular">Regular</option></select></label>
+              <label>Alcohol<select name="alcohol"><option value="never">Never</option><option value="occasional">Occasional</option><option value="regular">Regular</option></select></label>
+              <label>Exercise level<select name="exercise_level"><option value="sedentary">Sedentary</option><option value="moderate" selected>Moderate</option><option value="active">Active</option></select></label>
+              <label>Diet quality<select name="diet_quality"><option value="poor">Needs improvement</option><option value="average" selected>Average</option><option value="good">Good</option></select></label>
+              <label>Stress level <span>1–10</span><input name="stress_level" type="number" min="1" max="10" step="1" value="5" required></label>
+            </div>
+            <button class="button button-primary" type="submit">Save lifestyle profile</button>
+          </form>
+        </section>
+
+        <section class="tab-panel hidden" id="panel-notes" role="tabpanel">
+          <div class="panel-intro"><div><p class="eyebrow">CARE JOURNAL</p><h2>Patient notes</h2><p class="panel-description">Review notes from the patient, Telegram companion, and care team.</p></div></div>
+          <form id="noteForm" class="surface-card note-composer">
+            <label for="noteContent">Add a doctor note</label>
+            <textarea id="noteContent" rows="4" placeholder="Write an observation, follow-up, or care-plan note…" required></textarea>
+            <div class="note-composer-footer"><span>Visible in the patient’s care timeline</span><button class="button button-primary" type="submit">Add note</button></div>
+          </form>
+          <div class="notes-list" id="notesList" aria-live="polite"><p class="empty-hint">Select a patient to load notes.</p></div>
+        </section>
+
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="patient-dialog" id="patientDialog">
+    <form id="patientForm" class="dialog-card">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">NEW PATIENT</p><h2>Register a patient</h2><p>Set up a profile to begin building their digital twin.</p></div>
+        <button class="icon-button" id="closePatientModal" type="button" aria-label="Close dialog">×</button>
+      </div>
+      <div class="form-grid">
+        <label class="field-wide">Full name<input name="name" type="text" placeholder="e.g. Alex Morgan" required maxlength="120"></label>
+        <label>Age <span>years</span><input name="age" type="number" min="1" max="120" placeholder="42" required></label>
+        <label>Gender<select name="gender"><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></select></label>
+        <label>Weight <span>kg</span><input name="weight_kg" type="number" min="1" step="0.1" value="70" required></label>
+        <label>Height <span>cm</span><input name="height_cm" type="number" min="1" step="0.1" value="170" required></label>
+        <label class="field-wide">Existing conditions <span>optional</span><input name="existing_conditions" type="text" placeholder="e.g. hypertension, family history"></label>
+      </div>
+      <div class="dialog-actions"><button class="button button-quiet" id="cancelPatientModal" type="button">Cancel</button><button class="button button-primary" type="submit">Create patient profile <span aria-hidden="true">→</span></button></div>
+    </form>
+  </dialog>
+
+  <footer class="app-footer">HealthSync AI · Clinical decision support · Not a substitute for professional medical advice</footer>
+</body>
+</html>

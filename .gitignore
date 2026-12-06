@@ -1,0 +1,7 @@
+venv/
+__pycache__/
+*.pyc
+digital_twin.db
+backend/data/telegram_sessions.json
+data/synthetic_clinical_data.csv
+.DS_Store
