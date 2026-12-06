@@ -1,6 +1,6 @@
 from datetime import datetime
 from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Literal
 
 
 class PatientCreate(BaseModel):
@@ -116,3 +116,79 @@ class DigitalTwinState(BaseModel):
     risk: RiskScores
     twin_health_index: float
     status_color: str
+
+
+class TwinParameters(BaseModel):
+    age: int = Field(ge=0, le=120)
+    gender: str
+    bmi: float = Field(ge=0)
+    glucose: float = Field(ge=0)
+    bp_sys: float = Field(ge=0)
+    bp_dia: float = Field(ge=0)
+    cholesterol: float = Field(ge=0)
+    smoking: Literal["never", "occasional", "regular"] = "never"
+    alcohol: Literal["never", "occasional", "regular"] = "never"
+    exercise: Literal["sedentary", "moderate", "active"] = "moderate"
+    stress: int = Field(ge=1, le=10)
+    family_history: bool = False
+    heart_rate: float = Field(ge=0)
+    spo2: float = Field(ge=0, le=100)
+
+
+class TwinParameterOverrides(BaseModel):
+    age: Optional[int] = Field(None, ge=0, le=120)
+    gender: Optional[str] = None
+    bmi: Optional[float] = Field(None, ge=0)
+    glucose: Optional[float] = Field(None, ge=0)
+    bp_sys: Optional[float] = Field(None, ge=0)
+    bp_dia: Optional[float] = Field(None, ge=0)
+    cholesterol: Optional[float] = Field(None, ge=0)
+    smoking: Optional[Literal["never", "occasional", "regular"]] = None
+    alcohol: Optional[Literal["never", "occasional", "regular"]] = None
+    exercise: Optional[Literal["sedentary", "moderate", "active"]] = None
+    stress: Optional[int] = Field(None, ge=1, le=10)
+    family_history: Optional[bool] = None
+    heart_rate: Optional[float] = Field(None, ge=0)
+    spo2: Optional[float] = Field(None, ge=0, le=100)
+
+
+class PatientTwinStateUpsert(BaseModel):
+    baseline: Optional[TwinParameters] = None
+    current: Optional[TwinParameterOverrides] = None
+
+
+class PatientTwinState(BaseModel):
+    id: int
+    patient_id: int
+    baseline: TwinParameters
+    current: TwinParameters
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class TwinSimulationRequest(BaseModel):
+    overrides: TwinParameterOverrides
+    horizon_label: str = "what-if"
+
+
+class TwinRiskAssessment(RiskScores):
+    risk_levels: Dict[str, str]
+
+
+class TwinSimulation(BaseModel):
+    id: int
+    patient_id: int
+    horizon_label: str
+    overrides: Dict[str, Any]
+    before_parameters: TwinParameters
+    after_parameters: TwinParameters
+    before: TwinRiskAssessment
+    after: TwinRiskAssessment
+    probability_changes: Dict[str, float]
+    risk_level_changes: Dict[str, Dict[str, str]]
+    created_at: datetime
+
+    class Config:
+        from_attributes = True

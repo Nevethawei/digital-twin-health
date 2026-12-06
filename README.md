@@ -16,7 +16,7 @@ existing digital-twin papers stop at.
 |---|---------|-----------------|
 | 1 | **Explainable AI (SHAP)** — shows *why* the model predicted a risk, not just a number | `backend/ml/explain.py` |
 | 2 | **GenAI-style plain-language health summary** (offline template, upgradeable to Claude API) | `backend/ml/genai_summary.py` |
-| 3 | **What-if treatment/lifestyle simulator** — the actual "digital twin" behaviour | `backend/ml/simulate.py` |
+| 3 | **Persistent patient twin state and what-if simulator** — timestamped state/run history with before/after disease-risk comparisons | `backend/main.py`, `backend/database.py` |
 | 4 | **Centralized model inference** — the latest saved patient record is assembled and scored by the three trained classifiers | `backend/predict.py` |
 | 5 | **Multi-horizon risk forecasting** — 30 days / 6 months / 1 year projections | `backend/ml/forecast.py` |
 | 6 | **Twin Health Index** — single composite score + color-coded avatar for at-a-glance status | `backend/main.py` → `/digital-twin` |
@@ -24,6 +24,12 @@ existing digital-twin papers stop at.
 All six were called out explicitly as gaps in existing digital-twin literature —
 most systems focus on a single disease, use expensive clinical infrastructure,
 or don't combine explainability + simulation + wearables in one place.
+
+The patient twin API supports `PUT`/`GET /api/patients/{id}/twin-state`,
+`GET /api/patients/{id}/twin-state/history`, `POST /api/patients/{id}/twin-simulations`,
+and `GET /api/patients/{id}/twin-simulations`. State updates and simulated runs
+are stored separately in `backend/digital_twin.db`; simulations never update the
+patient's saved twin state.
 
 ---
 

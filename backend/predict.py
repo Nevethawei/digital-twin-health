@@ -1,7 +1,7 @@
 """Load trained risk models and generate predictions from database records."""
 
 import os
-from typing import Iterable, Optional
+from typing import Iterable, Optional, Mapping, Any
 
 import joblib
 import pandas as pd
@@ -54,33 +54,51 @@ def models_available() -> bool:
     return all(os.path.isfile(os.path.join(MODEL_DIR, name)) for name in required)
 
 
+def build_feature_row_from_parameters(parameters: Mapping[str, Any]) -> pd.DataFrame:
+    """Build one model-ready row from digital-twin parameter values."""
+    features = _load_model("features.joblib")
+    row = {
+        "age": parameters["age"],
+        "gender": 1 if str(parameters["gender"]).lower().startswith("m") else 0,
+        "bmi": parameters["bmi"],
+        "glucose": parameters["glucose"],
+        "bp_sys": parameters["bp_sys"],
+        "bp_dia": parameters["bp_dia"],
+        "cholesterol": parameters["cholesterol"],
+        "smoking": SMOKING_MAP.get(parameters["smoking"], 0),
+        "alcohol": ALCOHOL_MAP.get(parameters["alcohol"], 0),
+        "exercise": EXERCISE_MAP.get(parameters["exercise"], 1),
+        "stress": parameters["stress"],
+        "family_history": int(bool(parameters["family_history"])),
+        "heart_rate": parameters["heart_rate"],
+        "spo2": parameters["spo2"],
+    }
+    return pd.DataFrame([row])[features]
+
+
 def build_feature_row(patient, record, lifestyle, wearable) -> pd.DataFrame:
     """Build one model-ready row using the persisted training feature order."""
-    features = _load_model("features.joblib")
     def value(item, attribute, default):
         result = getattr(item, attribute, None) if item is not None else None
         return default if result is None else result
 
-    gender_value = 1 if str(value(patient, "gender", "")).lower().startswith("m") else 0
-    family_history = 1 if "family" in str(value(patient, "existing_conditions", "")).lower() else 0
-
-    row = {
+    parameters = {
         "age": value(patient, "age", 45),
-        "gender": gender_value,
+        "gender": value(patient, "gender", ""),
         "bmi": value(record, "bmi", 24.0),
         "glucose": value(record, "glucose", 100.0),
         "bp_sys": value(record, "blood_pressure_sys", 120.0),
         "bp_dia": value(record, "blood_pressure_dia", 80.0),
         "cholesterol": value(record, "cholesterol", 190.0),
-        "smoking": SMOKING_MAP.get(value(lifestyle, "smoking", "never"), 0),
-        "alcohol": ALCOHOL_MAP.get(value(lifestyle, "alcohol", "never"), 0),
-        "exercise": EXERCISE_MAP.get(value(lifestyle, "exercise_level", "moderate"), 1),
+        "smoking": value(lifestyle, "smoking", "never"),
+        "alcohol": value(lifestyle, "alcohol", "never"),
+        "exercise": value(lifestyle, "exercise_level", "moderate"),
         "stress": value(lifestyle, "stress_level", 5),
-        "family_history": family_history,
+        "family_history": "family" in str(value(patient, "existing_conditions", "")).lower(),
         "heart_rate": value(wearable, "heart_rate", 72.0),
         "spo2": value(wearable, "spo2", 98.0),
     }
-    return pd.DataFrame([row])[features]
+    return build_feature_row_from_parameters(parameters)
 
 
 def predict_risks(feature_row: pd.DataFrame) -> dict:

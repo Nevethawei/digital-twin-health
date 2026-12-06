@@ -10,7 +10,7 @@ import sys
 import os
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -18,7 +18,12 @@ from sqlalchemy.orm import Session
 
 import database as db
 import schemas as sc
-from predict import build_feature_row, predict_risks, models_available
+from predict import (
+    build_feature_row,
+    build_feature_row_from_parameters,
+    predict_risks,
+    models_available,
+)
 from ml.explain import explain_risk
 from ml.simulate import apply_scenario
 from ml.forecast import forecast_risk
@@ -220,6 +225,213 @@ def _gather_twin_inputs(session, patient_id):
     )
     lifestyle = _ensure_lifestyle(session, patient)
     return patient, record, wearable, lifestyle
+
+
+def _current_twin_parameters(patient, record, wearable, lifestyle) -> sc.TwinParameters:
+    return sc.TwinParameters(
+        age=patient.age,
+        gender=patient.gender,
+        bmi=record.bmi,
+        glucose=record.glucose,
+        bp_sys=record.blood_pressure_sys,
+        bp_dia=record.blood_pressure_dia,
+        cholesterol=record.cholesterol,
+        smoking=lifestyle.smoking,
+        alcohol=lifestyle.alcohol,
+        exercise=lifestyle.exercise_level,
+        stress=lifestyle.stress_level,
+        family_history="family" in (patient.existing_conditions or "").lower(),
+        heart_rate=wearable.heart_rate,
+        spo2=wearable.spo2,
+    )
+
+
+def _load_or_create_twin_state(session, patient_id):
+    state = (
+        session.query(db.PatientTwinStateSnapshot)
+        .filter(db.PatientTwinStateSnapshot.patient_id == patient_id)
+        .order_by(db.PatientTwinStateSnapshot.created_at.desc(), db.PatientTwinStateSnapshot.id.desc())
+        .first()
+    )
+    if state is not None:
+        return state
+
+    patient, record, wearable, lifestyle = _gather_twin_inputs(session, patient_id)
+    parameters = _current_twin_parameters(patient, record, wearable, lifestyle).dict()
+    state = db.PatientTwinStateSnapshot(
+        patient_id=patient_id,
+        baseline=parameters,
+        current=parameters,
+    )
+    session.add(state)
+    session.commit()
+    session.refresh(state)
+    return state
+
+
+def _state_response(state):
+    return {
+        "id": state.id,
+        "patient_id": state.patient_id,
+        "baseline": state.baseline,
+        "current": state.current,
+        "created_at": state.created_at,
+    }
+
+
+def _risk_level(probability: float) -> str:
+    if probability < 0.2:
+        return "low"
+    if probability < 0.45:
+        return "moderate"
+    if probability < 0.7:
+        return "elevated"
+    return "high"
+
+
+def _assess_twin_risk(parameters: sc.TwinParameters) -> dict:
+    risks = predict_risks(build_feature_row_from_parameters(parameters.dict()))
+    return {
+        **risks,
+        "risk_levels": {
+            "diabetes": _risk_level(risks["diabetes_risk"]),
+            "heart_disease": _risk_level(risks["heart_disease_risk"]),
+            "stroke": _risk_level(risks["stroke_risk"]),
+        },
+    }
+
+
+@app.put("/api/patients/{patient_id}/twin-state", response_model=sc.PatientTwinState)
+def save_twin_state(
+    patient_id: int,
+    payload: sc.PatientTwinStateUpsert,
+    session: Session = Depends(db.get_db),
+):
+    _get_patient_or_404(session, patient_id)
+    previous = _load_or_create_twin_state(session, patient_id)
+    baseline = payload.baseline or sc.TwinParameters(**previous.baseline)
+    current_values = dict(previous.current)
+    if payload.current is not None:
+        current_values.update(payload.current.dict(exclude_unset=True, exclude_none=True))
+    current = sc.TwinParameters(**current_values)
+
+    snapshot = db.PatientTwinStateSnapshot(
+        patient_id=patient_id,
+        baseline=baseline.dict(),
+        current=current.dict(),
+    )
+    session.add(snapshot)
+    session.commit()
+    session.refresh(snapshot)
+    return _state_response(snapshot)
+
+
+@app.get("/api/patients/{patient_id}/twin-state", response_model=sc.PatientTwinState)
+def get_twin_state(patient_id: int, session: Session = Depends(db.get_db)):
+    _get_patient_or_404(session, patient_id)
+    return _state_response(_load_or_create_twin_state(session, patient_id))
+
+
+@app.get("/api/patients/{patient_id}/twin-state/history", response_model=list[sc.PatientTwinState])
+def twin_state_history(
+    patient_id: int,
+    limit: int = Query(50, ge=1, le=100),
+    session: Session = Depends(db.get_db),
+):
+    _get_patient_or_404(session, patient_id)
+    _load_or_create_twin_state(session, patient_id)
+    return (
+        session.query(db.PatientTwinStateSnapshot)
+        .filter(db.PatientTwinStateSnapshot.patient_id == patient_id)
+        .order_by(db.PatientTwinStateSnapshot.created_at.desc(), db.PatientTwinStateSnapshot.id.desc())
+        .limit(limit)
+        .all()
+    )
+
+
+@app.post("/api/patients/{patient_id}/twin-simulations", response_model=sc.TwinSimulation)
+def run_twin_simulation(
+    patient_id: int,
+    payload: sc.TwinSimulationRequest,
+    session: Session = Depends(db.get_db),
+):
+    _get_patient_or_404(session, patient_id)
+    state = _load_or_create_twin_state(session, patient_id)
+    before_parameters = sc.TwinParameters(**state.current)
+    after_values = before_parameters.dict()
+    overrides = payload.overrides.dict(exclude_unset=True, exclude_none=True)
+    after_values.update(overrides)
+    after_parameters = sc.TwinParameters(**after_values)
+    before = _assess_twin_risk(before_parameters)
+    after = _assess_twin_risk(after_parameters)
+    probability_changes = {
+        key: round(after[key] - before[key], 4)
+        for key in ("diabetes_risk", "heart_disease_risk", "stroke_risk")
+    }
+    risk_level_changes = {
+        key: {"before": before["risk_levels"][key], "after": after["risk_levels"][key]}
+        for key in ("diabetes", "heart_disease", "stroke")
+    }
+
+    run = db.TwinSimulationRun(
+        patient_id=patient_id,
+        horizon_label=payload.horizon_label,
+        overrides=overrides,
+        before_parameters=before_parameters.dict(),
+        after_parameters=after_parameters.dict(),
+        before_risk=before,
+        after_risk=after,
+        probability_changes=probability_changes,
+        risk_level_changes=risk_level_changes,
+    )
+    session.add(run)
+    session.commit()
+    session.refresh(run)
+    return {
+        "id": run.id,
+        "patient_id": run.patient_id,
+        "horizon_label": run.horizon_label,
+        "overrides": run.overrides,
+        "before_parameters": run.before_parameters,
+        "after_parameters": run.after_parameters,
+        "before": run.before_risk,
+        "after": run.after_risk,
+        "probability_changes": run.probability_changes,
+        "risk_level_changes": run.risk_level_changes,
+        "created_at": run.created_at,
+    }
+
+
+@app.get("/api/patients/{patient_id}/twin-simulations", response_model=list[sc.TwinSimulation])
+def twin_simulation_history(
+    patient_id: int,
+    limit: int = Query(50, ge=1, le=100),
+    session: Session = Depends(db.get_db),
+):
+    _get_patient_or_404(session, patient_id)
+    runs = (
+        session.query(db.TwinSimulationRun)
+        .filter(db.TwinSimulationRun.patient_id == patient_id)
+        .order_by(db.TwinSimulationRun.created_at.desc(), db.TwinSimulationRun.id.desc())
+        .limit(limit)
+        .all()
+    )
+    return [
+        {
+            "id": run.id,
+            "patient_id": run.patient_id,
+            "horizon_label": run.horizon_label,
+            "overrides": run.overrides,
+            "before_parameters": run.before_parameters,
+            "after_parameters": run.after_parameters,
+            "before": run.before_risk,
+            "after": run.after_risk,
+            "probability_changes": run.probability_changes,
+            "risk_level_changes": run.risk_level_changes,
+            "created_at": run.created_at,
+        }
+        for run in runs
+    ]
 
 
 @app.get("/api/patients/{patient_id}/risk", response_model=sc.RiskScores)

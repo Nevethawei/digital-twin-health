@@ -35,6 +35,8 @@ class Patient(Base):
     wearables = relationship("WearableReading", back_populates="patient", cascade="all, delete-orphan")
     lifestyle = relationship("LifestyleProfile", back_populates="patient", uselist=False, cascade="all, delete-orphan")
     simulations = relationship("SimulationLog", back_populates="patient", cascade="all, delete-orphan")
+    twin_states = relationship("PatientTwinStateSnapshot", back_populates="patient", cascade="all, delete-orphan")
+    twin_simulation_runs = relationship("TwinSimulationRun", back_populates="patient", cascade="all, delete-orphan")
 
 
 class HealthRecord(Base):
@@ -93,6 +95,36 @@ class SimulationLog(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     patient = relationship("Patient", back_populates="simulations")
+
+
+class PatientTwinStateSnapshot(Base):
+    __tablename__ = "patient_twin_state_snapshots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.id"), nullable=False, index=True)
+    baseline = Column(JSON, nullable=False)
+    current = Column(JSON, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    patient = relationship("Patient", back_populates="twin_states")
+
+
+class TwinSimulationRun(Base):
+    __tablename__ = "twin_simulation_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, ForeignKey("patients.id"), nullable=False, index=True)
+    horizon_label = Column(String, nullable=False)
+    overrides = Column(JSON, nullable=False)
+    before_parameters = Column(JSON, nullable=False)
+    after_parameters = Column(JSON, nullable=False)
+    before_risk = Column(JSON, nullable=False)
+    after_risk = Column(JSON, nullable=False)
+    probability_changes = Column(JSON, nullable=False)
+    risk_level_changes = Column(JSON, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    patient = relationship("Patient", back_populates="twin_simulation_runs")
 
 
 class SymptomNote(Base):
