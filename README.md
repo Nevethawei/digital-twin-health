@@ -124,8 +124,13 @@ in a local JSON file.
 | Function | Command / trigger | What it does |
 |---|---|---|
 | Link a chat to a patient | `/link <patient_id>` | Connects this Telegram chat to a patient record |
+| Select a different patient | `/select <patient_id>` | Replaces the patient linked to this chat |
 | Health summary | `/summary` | Plain-language digital twin report, sent as text |
-| Risk scores | `/risk` | Diabetes / heart disease / stroke risk |
+| Risk scores and drivers | `/risk` | Diabetes / heart disease / stroke estimates, top drivers, and risk-threshold alerts |
+| Explain one risk | `/explain [diabetes\|heart_disease\|stroke]` | Shows top contributing features for a disease |
+| View or save readings | `/vitals` or `/vitals glucose=130 bp_sys=125` | Shows saved twin readings; submitted values update the clinical record and twin snapshot |
+| What-if simulation | `/whatif glucose=130 exercise=active` | Compares before/after risks and feature drivers without changing saved patient state |
+| Twin history | `/history` | Shows recent saved state snapshots and simulation runs |
 | Forecast | `/forecast` | 30-day / 6-month / 1-year projected risk |
 | Twin snapshot | `/digitaltwin` | Twin Health Index + status |
 | Free text | any message | Logged as a symptom note against the patient |
@@ -136,33 +141,77 @@ in a local JSON file.
 
 ### Setup
 
+Run the API server in one terminal first, from `backend/`:
+
 ```bash
-cd backend
-pip install -r requirements.txt      # now includes the bot's dependencies
+uvicorn main:app --reload --port 8000
 ```
 
-You'll also need two system binaries on your machine:
-- **ffmpeg** (for reading voice notes) - `brew install ffmpeg` / `apt install ffmpeg` / winget
-- **tesseract-ocr** (for reading photographed reports) - `brew install tesseract` / `apt install tesseract-ocr`
+In a second terminal, install the backend dependencies and configure the bot
+token issued by Telegram's [@BotFather](https://t.me/BotFather). The bot is
+optional and uses the same Python environment as the API:
 
-Create a bot with [@BotFather](https://t.me/BotFather) on Telegram to get a token, then:
+```bash
+cd backend
+python -m venv venv
+# Windows PowerShell:
+.\venv\Scripts\Activate.ps1
+# macOS/Linux:
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+Set the environment variables and start the bot from `backend/`.
+
+macOS / Linux:
 
 ```bash
 export TELEGRAM_BOT_TOKEN=your_token_here
-export API_BASE_URL=http://127.0.0.1:8000   # only needed if not using the default
-# optional; patient report images are never sent to external vision services:
-export ANTHROPIC_API_KEY=your_key_here
-```
-
-Start the main backend first (`uvicorn main:app --reload --port 8000`), then in a
-second terminal from `backend/`:
-
-```bash
+# Optional when the API is not at its default address:
+export API_BASE_URL=http://127.0.0.1:8000
 python -m telegram_bot.run_bot
 ```
 
-Message your bot on Telegram, run `/link <patient_id>` (matching an ID already
-created via the dashboard), then try `/summary`, a voice note, or a report photo.
+Windows PowerShell:
+
+```powershell
+$env:TELEGRAM_BOT_TOKEN="your_token_here"
+# Optional when the API is not at its default address:
+$env:API_BASE_URL="http://127.0.0.1:8000"
+python -m telegram_bot.run_bot
+```
+
+`API_BASE_URL` defaults to `http://127.0.0.1:8000`.
+
+The chat-to-patient link is stored in the backend database and cached at
+`backend/data/telegram_sessions.json`. To change the local cache location, set
+`TELEGRAM_SESSION_STORE_PATH` before starting the bot. Patient IDs should be
+provided by the care team; `/link` and `/select` both replace the active link
+for the current Telegram chat.
+
+Message the bot and use `/start` for the available commands. For example:
+
+```text
+/link 12
+/vitals glucose=132 bp_sys=128 bp_dia=82 heart_rate=72 spo2=98
+/risk
+/whatif glucose=110 exercise=active
+/history
+```
+
+`/vitals` appends readings to the patient's health/wearable records and saves a
+corresponding twin-state snapshot; the model-risk response highlights high
+thresholds and notable changes. `/whatif` only creates a simulation history
+entry and never updates the saved readings or twin state. Both outputs are
+informational, not a diagnosis.
+
+Voice transcription requires **ffmpeg** (for example, `winget install Gyan.FFmpeg`
+on Windows, `brew install ffmpeg` on macOS, or `apt install ffmpeg` on Debian /
+Ubuntu). Photo-based lab report OCR requires **tesseract-ocr** (for example,
+`winget install UB-Mannheim.TesseractOCR`, `brew install tesseract`, or
+`apt install tesseract-ocr`). PDF text extraction uses `pdfplumber`. Voice
+transcription runs locally; report images are not sent to external vision
+services. Text-to-speech, when available, sends only a fixed generic notice.
 
 Notes captured through the bot (text, voice transcripts, report analyses) are
 stored in the same database and are queryable via `GET /api/patients/{id}/notes`,

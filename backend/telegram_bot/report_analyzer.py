@@ -24,6 +24,16 @@ RECORD_FIELD_NAMES = {
     "systolic_bp": "blood_pressure_sys",
     "diastolic_bp": "blood_pressure_dia",
 }
+TWIN_FIELD_NAMES = {
+    "systolic_bp": "bp_sys",
+    "diastolic_bp": "bp_dia",
+}
+
+RISK_TARGETS = {
+    "diabetes": ("diabetes_risk", "Diabetes"),
+    "heart_disease": ("heart_disease_risk", "Heart disease"),
+    "stroke": ("stroke_risk", "Stroke"),
+}
 
 
 class ReportDependencyError(RuntimeError):
@@ -82,6 +92,15 @@ def parse_lab_values(text: str) -> dict:
 def to_health_record_values(values: dict) -> dict:
     """Translate report field names to the backend HealthRecord schema."""
     return {RECORD_FIELD_NAMES.get(name, name): value for name, value in values.items()}
+
+
+def to_twin_state_values(values: dict) -> dict:
+    """Translate report field names to the saved twin parameter schema."""
+    return {
+        TWIN_FIELD_NAMES.get(name, name): value
+        for name, value in values.items()
+        if name != "insulin"
+    }
 
 
 def flag_values(values: dict) -> tuple[list[str], list[str]]:
@@ -174,6 +193,128 @@ def format_report(analysis: dict) -> str:
 
     if values:
         lines.append("")
-        lines.append("Recognized values may be added to the patient record. Please verify them against the original report.")
+        lines.append("Recognized values are copied to the patient record. Please verify them against the original report.")
     lines.extend(["", disclaimer])
+    return "\n".join(lines)
+
+
+def _format_drivers(explanations: dict, target: str, limit: int = 2) -> list[str]:
+    factors = explanations.get(target, [])
+    if not factors:
+        return []
+
+    formatted = []
+    for factor in factors[:limit]:
+        feature = factor.get("feature", factor.get("feature_key", "Feature"))
+        impact = float(factor.get("impact", 0.0)) * 100
+        formatted.append(f"{feature} ({impact:+.1f} percentage points)")
+    return formatted
+
+
+def format_risk_summary(risk: dict, previous: Optional[dict] = None) -> str:
+    """Format risk estimates, SHAP drivers, and threshold/change alerts."""
+    lines = ["Current model-estimated risk"]
+    explanations = risk.get("feature_explanations", {})
+    scores = {}
+    for target, (key, label) in RISK_TARGETS.items():
+        probability = float(risk[key])
+        scores[key] = probability
+        lines.append(f"{label}: {probability * 100:.0f}%")
+        drivers = _format_drivers(explanations, target)
+        if drivers:
+            lines.append(f"  Top drivers: {', '.join(drivers)}")
+    if risk.get("overall_risk_band"):
+        lines.append(f"Overall risk band: {risk['overall_risk_band'].title()}")
+
+    alerts = []
+    high_targets = [
+        label for key, label in RISK_TARGETS.values() if scores[key] >= 0.70
+    ]
+    elevated_targets = [
+        label for key, label in RISK_TARGETS.values() if 0.45 <= scores[key] < 0.70
+    ]
+    if high_targets:
+        alerts.append(
+            "High model-estimated risk threshold reached for "
+            + ", ".join(high_targets)
+            + "; review these results with your care team."
+        )
+    elif elevated_targets:
+        alerts.append(
+            "Elevated model-estimated risk threshold reached for "
+            + ", ".join(elevated_targets)
+            + "; consider reviewing these results with your care team."
+        )
+
+    notable_changes = []
+    if previous:
+        for _, (score_key, label) in RISK_TARGETS.items():
+            before = float(previous[score_key])
+            delta = scores[score_key] - before
+            if abs(delta) >= 0.05:
+                direction = "increased" if delta > 0 else "decreased"
+                notable_changes.append(
+                    f"{label} estimate {direction} by {abs(delta) * 100:.0f} percentage points"
+                )
+    if notable_changes:
+        alerts.append("Notable change after the latest readings: " + "; ".join(notable_changes) + ".")
+    if alerts:
+        lines.extend(["", "Attention"])
+        lines.extend(f"• {alert}" for alert in alerts)
+
+    lines.extend(["", DISCLAIMER])
+    return "\n".join(lines)
+
+
+def format_simulation_result(result: dict) -> str:
+    """Summarize a non-mutating twin simulation and its feature-level changes."""
+    lines = ["What-if simulation (hypothetical; saved patient state was not changed)"]
+    for target, (key, label) in RISK_TARGETS.items():
+        before = result["before"]
+        after = result["after"]
+        before_probability = float(before[key])
+        after_probability = float(after[key])
+        change = float(result["probability_changes"][key])
+        before_level = before.get("risk_levels", {}).get(target, "unknown")
+        after_level = after.get("risk_levels", {}).get(target, "unknown")
+        lines.append(
+            f"{label}: {before_probability * 100:.0f}% ({before_level}) → "
+            f"{after_probability * 100:.0f}% ({after_level}) "
+            f"({change * 100:+.1f} percentage points)"
+        )
+        drivers = result.get("feature_impact_changes", {}).get(target, [])
+        if drivers:
+            top = sorted(drivers, key=lambda item: abs(float(item.get("impact_change", 0))), reverse=True)[:3]
+            changes = [
+                f"{item.get('feature', item.get('feature_key', 'Feature'))} "
+                f"({float(item.get('impact_change', 0)) * 100:+.1f} pp)"
+                for item in top
+            ]
+            lines.append(f"  Main driver changes: {', '.join(changes)}")
+
+    notable = [
+        label
+        for key, label in RISK_TARGETS.values()
+        if abs(float(result["probability_changes"][key])) >= 0.05
+    ]
+    high_after = [
+        label
+        for key, label in RISK_TARGETS.values()
+        if float(result["after"][key]) >= 0.70
+    ]
+    if notable or high_after:
+        lines.extend(["", "Attention"])
+        if notable:
+            lines.append(
+                "• The scenario changes at least one estimate by 5 percentage points or more: "
+                + ", ".join(notable)
+                + "."
+            )
+        if high_after:
+            lines.append(
+                "• The scenario reaches a high model-estimated risk threshold for "
+                + ", ".join(high_after)
+                + "; discuss any decisions with your care team."
+            )
+    lines.extend(["", DISCLAIMER])
     return "\n".join(lines)

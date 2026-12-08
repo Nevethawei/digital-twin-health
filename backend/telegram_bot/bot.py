@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import math
 import os
 import tempfile
 import uuid
@@ -25,6 +26,42 @@ DISCLAIMER = (
 )
 TELEGRAM_TEXT_LIMIT = 4000
 MAX_REPORT_BYTES = 15 * 1024 * 1024
+VITAL_LIMITS = {
+    "glucose": (0, 1000),
+    "bp_sys": (0, 300),
+    "bp_dia": (0, 200),
+    "cholesterol": (0, 1000),
+    "bmi": (0, 100),
+    "insulin": (0, 10000),
+    "heart_rate": (0, 300),
+    "spo2": (0, 100),
+}
+WHATIF_FLOAT_LIMITS = {
+    "bmi": (0, 100),
+    "glucose": (0, 1000),
+    "bp_sys": (0, 300),
+    "bp_dia": (0, 200),
+    "cholesterol": (0, 1000),
+    "heart_rate": (0, 300),
+    "spo2": (0, 100),
+}
+WHATIF_INTEGER_LIMITS = {"age": (0, 120), "stress": (1, 10)}
+WHATIF_OPTIONS = {
+    "smoking": {"never", "occasional", "regular"},
+    "alcohol": {"never", "occasional", "regular"},
+    "exercise": {"sedentary", "moderate", "active"},
+}
+VITAL_USAGE = (
+    "Usage: /vitals glucose=130 bp_sys=125 bp_dia=80 cholesterol=190 "
+    "bmi=24 heart_rate=72 spo2=98 insulin=80\n"
+    "You can provide one or more readings."
+)
+WHATIF_USAGE = (
+    "Usage: /whatif <parameter>=<value> [...]\n"
+    "Examples: /whatif glucose=130 exercise=active\n"
+    "Supported: age, gender, bmi, glucose, bp_sys, bp_dia, cholesterol, "
+    "smoking, alcohol, exercise, stress, family_history, heart_rate, spo2."
+)
 
 
 def _client(context: ContextTypes.DEFAULT_TYPE) -> api_client.ApiClient:
@@ -47,6 +84,74 @@ async def _api_error_reply(update: Update, error: api_client.ApiError) -> None:
     )
 
 
+def _parse_assignments(args: list[str], allowed: set[str], limits: dict, integer_limits: dict = None) -> dict:
+    if not args:
+        raise ValueError("Provide at least one key=value pair.")
+    parsed = {}
+    integer_limits = integer_limits or {}
+    for argument in args:
+        if "=" not in argument:
+            raise ValueError(f"Expected key=value, got {argument!r}.")
+        key, raw_value = argument.split("=", 1)
+        key = key.strip().lower()
+        raw_value = raw_value.strip()
+        if key not in allowed:
+            raise ValueError(f"Unsupported field: {key or '(empty)'}.")
+        if not raw_value:
+            raise ValueError(f"Missing value for {key}.")
+        if key in parsed:
+            raise ValueError(f"Field {key} was provided more than once.")
+
+        if key in integer_limits:
+            try:
+                value = int(raw_value)
+            except ValueError as error:
+                raise ValueError(f"{key} must be a whole number.") from error
+            minimum, maximum = integer_limits[key]
+        elif key in limits:
+            try:
+                value = float(raw_value)
+            except ValueError as error:
+                raise ValueError(f"{key} must be a number.") from error
+            if not math.isfinite(value):
+                raise ValueError(f"{key} must be a finite number.")
+            minimum, maximum = limits[key]
+        elif key == "family_history":
+            normalized = raw_value.lower()
+            if normalized not in {"true", "false"}:
+                raise ValueError("family_history must be true or false.")
+            value = normalized == "true"
+            minimum = maximum = None
+        elif key in WHATIF_OPTIONS:
+            value = raw_value.lower()
+            if value not in WHATIF_OPTIONS[key]:
+                options = ", ".join(sorted(WHATIF_OPTIONS[key]))
+                raise ValueError(f"{key} must be one of: {options}.")
+            minimum = maximum = None
+        elif key == "gender":
+            value = raw_value
+            if len(value) > 40:
+                raise ValueError("gender must be 40 characters or fewer.")
+            minimum = maximum = None
+        else:
+            raise ValueError(f"Unsupported field: {key}.")
+
+        if minimum is not None and not minimum <= value <= maximum:
+            raise ValueError(f"{key} must be between {minimum} and {maximum}.")
+        parsed[key] = value
+    return parsed
+
+
+def _current_state_summary(state: dict) -> str:
+    current = state["current"]
+    fields = ("age", "bmi", "glucose", "bp_sys", "bp_dia", "cholesterol", "heart_rate", "spo2")
+    return "\n".join(f"{field}: {current[field]}" for field in fields)
+
+
+def _format_timestamp(value) -> str:
+    return str(value).replace("T", " ")[:16] if value else "time unavailable"
+
+
 async def _require_patient(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat
     if chat is None:
@@ -63,7 +168,7 @@ async def _require_patient(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if patient_id is None:
         await _reply(
             update,
-            "This chat isn't linked to a patient yet. Use /link <patient_id> "
+            "This chat isn't linked to a patient yet. Use /link <patient_id> or /select <patient_id> "
             "with the patient ID provided by your care team.",
         )
         return None
@@ -96,8 +201,13 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         update,
         "Hello, I'm WellWish Health Assistant.\n\n"
         "Link this chat with /link <patient_id>, then use:\n"
+        "/select <patient_id> — switch this chat to another patient\n"
         "/summary — plain-language health summary\n"
         "/risk — current diabetes, heart disease, and stroke scores\n"
+        "/explain [diabetes|heart_disease|stroke] — risk drivers\n"
+        "/vitals [key=value ...] — view or save patient readings\n"
+        "/whatif key=value [...] — simulate changes without saving them\n"
+        "/history — recent twin snapshots and simulations\n"
         "/forecast — 30-day, 6-month, and 1-year projections\n"
         "/digitaltwin — Twin Health Index and latest readings\n\n"
         "You can also send a symptom as text, a voice note, a report photo, "
@@ -106,8 +216,8 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def cmd_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not context.args:
-        await _reply(update, "Usage: /link <patient_id>")
+    if len(context.args) != 1:
+        await _reply(update, "Usage: /link <patient_id> or /select <patient_id>")
         return
 
     try:
@@ -160,14 +270,201 @@ async def cmd_risk(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await _api_error_reply(update, error)
         return
 
+    await _reply(update, report_analyzer.format_risk_summary(risk))
+
+
+async def cmd_explain(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    patient_id = await _require_patient(update, context)
+    if patient_id is None:
+        return
+    target = context.args[0].lower() if context.args else "heart_disease"
+    if target not in {"diabetes", "heart_disease", "stroke"} or len(context.args) > 1:
+        await _reply(update, "Usage: /explain [diabetes|heart_disease|stroke]")
+        return
+    try:
+        explanation = await _client(context).get_explanation(patient_id, target)
+    except api_client.ApiError as error:
+        await _api_error_reply(update, error)
+        return
+
+    lines = [f"Top {target.replace('_', ' ')} risk drivers"]
+    for factor in explanation.get("top_factors", [])[:5]:
+        feature = factor.get("feature", factor.get("feature_key", "Feature"))
+        impact = float(factor.get("impact", 0.0)) * 100
+        direction = factor.get("direction", "neutral").replace("_", " ")
+        lines.append(f"• {feature}: {impact:+.1f} percentage points ({direction})")
+    if len(lines) == 1:
+        lines.append("No feature contributions are available.")
+    lines.extend(["", DISCLAIMER])
+    await _reply(update, "\n".join(lines))
+
+
+async def cmd_vitals(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    patient_id = await _require_patient(update, context)
+    if patient_id is None:
+        return
+    if not context.args:
+        try:
+            state = await _client(context).get_twin_state(patient_id)
+        except api_client.ApiError as error:
+            await _api_error_reply(update, error)
+            return
+        await _reply(
+            update,
+            "Current saved twin readings\n"
+            f"{_current_state_summary(state)}\n\n{VITAL_USAGE}",
+        )
+        return
+
+    try:
+        values = _parse_assignments(context.args, set(VITAL_LIMITS), VITAL_LIMITS)
+    except ValueError as error:
+        await _reply(update, f"{error}\n{VITAL_USAGE}")
+        return
+
+    client = _client(context)
+    saved_parts = []
+    try:
+        previous_risk = await client.get_risk(patient_id)
+        twin = await client.get_digital_twin(patient_id)
+        record_values = dict(twin["latest_record"])
+        wearable_history = await client.get_wearable_history(patient_id)
+        wearable_defaults = {
+            "heart_rate": 72.0,
+            "spo2": 98.0,
+            "steps": 4000,
+            "sleep_hours": 7.0,
+            "calories": 1800.0,
+        }
+        latest_wearable = wearable_history[-1] if wearable_history else {}
+        wearable_values = {
+            field: latest_wearable.get(field, default)
+            for field, default in wearable_defaults.items()
+        }
+
+        record_fields = {
+            "glucose": "glucose",
+            "bp_sys": "blood_pressure_sys",
+            "bp_dia": "blood_pressure_dia",
+            "cholesterol": "cholesterol",
+            "bmi": "bmi",
+            "insulin": "insulin",
+        }
+        state_updates = {}
+        for field, value in values.items():
+            if field in record_fields:
+                record_values[record_fields[field]] = value
+            if field in {"heart_rate", "spo2"}:
+                wearable_values[field] = value
+            if field != "insulin":
+                state_updates[field] = value
+
+        if any(field in values for field in record_fields):
+            await client.add_health_record(patient_id, record_values)
+            saved_parts.append("clinical record")
+        if "heart_rate" in values or "spo2" in values:
+            await client.add_wearable(patient_id, wearable_values)
+            saved_parts.append("wearable readings")
+        if state_updates:
+            await client.update_twin_state(patient_id, state_updates)
+            saved_parts.append("twin snapshot")
+    except api_client.ApiError as error:
+        logger.warning("Could not save all requested patient readings: %s", error)
+        if saved_parts:
+            await _reply(
+                update,
+                "Some readings were saved to the "
+                + ", ".join(saved_parts)
+                + ", but the remaining update did not complete. Please check /vitals and /risk before retrying.",
+            )
+        else:
+            await _api_error_reply(update, error)
+        return
+
+    try:
+        updated_risk = await client.get_risk(patient_id)
+    except api_client.ApiError as error:
+        logger.warning("Readings were saved but updated risk could not be calculated: %s", error)
+        await _reply(
+            update,
+            "Readings were saved, but I couldn't calculate updated risk scores. Please try /risk again later.",
+        )
+        return
+
+    targets = " and ".join(saved_parts) if saved_parts else "patient record"
     await _reply(
         update,
-        "Current predicted risk scores\n"
-        f"Diabetes: {risk['diabetes_risk'] * 100:.0f}%\n"
-        f"Heart disease: {risk['heart_disease_risk'] * 100:.0f}%\n"
-        f"Stroke: {risk['stroke_risk'] * 100:.0f}%\n"
-        f"Overall risk band: {risk['overall_risk_band'].title()}\n\n{DISCLAIMER}",
+        f"Saved readings to the {targets}.\n\n"
+        + report_analyzer.format_risk_summary(updated_risk, previous=previous_risk),
     )
+
+
+async def cmd_whatif(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    patient_id = await _require_patient(update, context)
+    if patient_id is None:
+        return
+    allowed = (
+        set(WHATIF_FLOAT_LIMITS)
+        | set(WHATIF_INTEGER_LIMITS)
+        | set(WHATIF_OPTIONS)
+        | {"gender", "family_history"}
+    )
+    try:
+        overrides = _parse_assignments(
+            context.args,
+            allowed,
+            WHATIF_FLOAT_LIMITS,
+            WHATIF_INTEGER_LIMITS,
+        )
+    except ValueError as error:
+        await _reply(update, f"{error}\n{WHATIF_USAGE}")
+        return
+    try:
+        result = await _client(context).simulate_twin(patient_id, overrides)
+    except api_client.ApiError as error:
+        await _api_error_reply(update, error)
+        return
+    await _reply(update, report_analyzer.format_simulation_result(result))
+
+
+async def cmd_history(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    patient_id = await _require_patient(update, context)
+    if patient_id is None:
+        return
+    client = _client(context)
+    try:
+        states, simulations = await asyncio.gather(
+            client.get_twin_state_history(patient_id),
+            client.get_twin_simulation_history(patient_id),
+        )
+    except api_client.ApiError as error:
+        await _api_error_reply(update, error)
+        return
+
+    lines = ["Recent patient twin history"]
+    if states:
+        lines.append("Saved state snapshots:")
+        for state in states:
+            current = state["current"]
+            lines.append(
+                f"• {_format_timestamp(state.get('created_at'))}: glucose {current['glucose']:g}, "
+                f"BP {current['bp_sys']:g}/{current['bp_dia']:g}, BMI {current['bmi']:g}"
+            )
+    else:
+        lines.append("No saved twin snapshots.")
+    if simulations:
+        lines.append("What-if simulations:")
+        for simulation in simulations:
+            after = simulation["after"]
+            lines.append(
+                f"• {_format_timestamp(simulation.get('created_at'))}: "
+                f"diabetes {after['diabetes_risk'] * 100:.0f}%, "
+                f"heart disease {after['heart_disease_risk'] * 100:.0f}%, "
+                f"stroke {after['stroke_risk'] * 100:.0f}%"
+            )
+    else:
+        lines.append("No what-if simulations yet.")
+    await _reply(update, "\n".join(lines))
 
 
 async def cmd_forecast(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -296,6 +593,7 @@ async def _handle_report(update: Update, context: ContextTypes.DEFAULT_TYPE, tel
         return
 
     local_path = None
+    saved_readings = False
     try:
         local_path = await _download_report(update, telegram_file, suffix)
         await _reply(update, "I’m reading the report locally. Please wait.")
@@ -304,7 +602,12 @@ async def _handle_report(update: Update, context: ContextTypes.DEFAULT_TYPE, tel
         values = analysis.get("values", {})
 
         client = _client(context)
+        previous_risk = None
         if values:
+            try:
+                previous_risk = await client.get_risk(patient_id)
+            except api_client.ApiError as error:
+                logger.warning("Could not retrieve pre-report risk scores: %s", error)
             twin = await client.get_digital_twin(patient_id)
             existing = twin["latest_record"]
             record_values = {
@@ -317,8 +620,26 @@ async def _handle_report(update: Update, context: ContextTypes.DEFAULT_TYPE, tel
             }
             record_values.update(report_analyzer.to_health_record_values(values))
             await client.add_health_record(patient_id, record_values)
+            saved_readings = True
+            twin_values = report_analyzer.to_twin_state_values(values)
+            if twin_values:
+                await client.update_twin_state(patient_id, twin_values)
 
         await client.add_note(patient_id, source=source, content=report_text)
+        if values:
+            try:
+                updated_risk = await client.get_risk(patient_id)
+            except api_client.ApiError as error:
+                logger.warning("Report readings were saved but risk refresh failed: %s", error)
+                report_text += (
+                    "\n\nThe report readings were saved, but updated risk scores could not be calculated. "
+                    "Try /risk again later."
+                )
+            else:
+                report_text += "\n\n" + report_analyzer.format_risk_summary(
+                    updated_risk,
+                    previous=previous_risk,
+                )
         await _reply(update, report_text)
     except ValueError as error:
         await _reply(update, str(error))
@@ -327,6 +648,14 @@ async def _handle_report(update: Update, context: ContextTypes.DEFAULT_TYPE, tel
         await _reply(update, f"{error}\n\n{DISCLAIMER}")
     except (api_client.ApiError, session_store.SessionStoreError) as error:
         logger.warning("Could not save report data: %s", error)
+        if saved_readings:
+            await _reply(
+                update,
+                "I read the report and saved its readings to the patient record, but couldn't complete "
+                "all twin/report updates. Please check /vitals and /risk before retrying.\n\n"
+                f"{DISCLAIMER}",
+            )
+            return
         await _reply(
             update,
             "I read the report, but couldn't save it to the patient record. "
@@ -408,8 +737,13 @@ def build_app() -> Application:
     )
     application.add_handler(CommandHandler("start", cmd_start))
     application.add_handler(CommandHandler("link", cmd_link))
+    application.add_handler(CommandHandler("select", cmd_link))
     application.add_handler(CommandHandler("summary", cmd_summary))
     application.add_handler(CommandHandler("risk", cmd_risk))
+    application.add_handler(CommandHandler("explain", cmd_explain))
+    application.add_handler(CommandHandler("vitals", cmd_vitals))
+    application.add_handler(CommandHandler("whatif", cmd_whatif))
+    application.add_handler(CommandHandler("history", cmd_history))
     application.add_handler(CommandHandler("forecast", cmd_forecast))
     application.add_handler(CommandHandler("digitaltwin", cmd_digitaltwin))
     application.add_handler(MessageHandler(filters.VOICE, handle_voice))

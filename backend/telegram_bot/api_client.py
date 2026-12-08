@@ -63,6 +63,13 @@ class ApiClient:
     async def get_risk(self, patient_id: int) -> dict:
         return await self._request("GET", f"/api/patients/{int(patient_id)}/risk")
 
+    async def get_explanation(self, patient_id: int, target: str) -> dict:
+        return await self._request(
+            "GET",
+            f"/api/patients/{int(patient_id)}/explain",
+            params={"target": target},
+        )
+
     async def get_forecast(self, patient_id: int) -> list:
         return await self._request("GET", f"/api/patients/{int(patient_id)}/forecast")
 
@@ -72,6 +79,37 @@ class ApiClient:
 
     async def get_digital_twin(self, patient_id: int) -> dict:
         return await self._request("GET", f"/api/patients/{int(patient_id)}/digital-twin")
+
+    async def get_twin_state(self, patient_id: int) -> dict:
+        return await self._request("GET", f"/api/patients/{int(patient_id)}/twin-state")
+
+    async def update_twin_state(self, patient_id: int, current: dict) -> dict:
+        return await self._request(
+            "PUT",
+            f"/api/patients/{int(patient_id)}/twin-state",
+            json={"current": current},
+        )
+
+    async def simulate_twin(self, patient_id: int, overrides: dict, horizon_label: str = "what-if") -> dict:
+        return await self._request(
+            "POST",
+            f"/api/patients/{int(patient_id)}/twin-simulations",
+            json={"overrides": overrides, "horizon_label": horizon_label},
+        )
+
+    async def get_twin_state_history(self, patient_id: int, limit: int = 5) -> list:
+        return await self._request(
+            "GET",
+            f"/api/patients/{int(patient_id)}/twin-state/history",
+            params={"limit": limit},
+        )
+
+    async def get_twin_simulation_history(self, patient_id: int, limit: int = 5) -> list:
+        return await self._request(
+            "GET",
+            f"/api/patients/{int(patient_id)}/twin-simulations",
+            params={"limit": limit},
+        )
 
     async def add_note(self, patient_id: int, source: str, content: str) -> dict:
         return await self._request(
@@ -84,6 +122,16 @@ class ApiClient:
         return await self._request(
             "POST",
             f"/api/patients/{int(patient_id)}/records",
+            json=values,
+        )
+
+    async def get_wearable_history(self, patient_id: int) -> list:
+        return await self._request("GET", f"/api/patients/{int(patient_id)}/wearable/history")
+
+    async def add_wearable(self, patient_id: int, values: dict) -> dict:
+        return await self._request(
+            "POST",
+            f"/api/patients/{int(patient_id)}/wearable",
             json=values,
         )
 
