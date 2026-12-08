@@ -319,6 +319,7 @@ async function refreshTwin() {
   renderProfile(patient);
   renderTwinIndex(twin);
   renderRiskCards(twin.risk);
+  renderRiskDrivers(twin.risk.feature_explanations);
   renderVitals(twin);
   $("#lastUpdated").textContent = `Updated ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date())}`;
   fillLifestyleForm(twin.lifestyle);
@@ -359,11 +360,28 @@ function renderTwinSimulation(result) {
   }).join("");
   const overrides = Object.entries(result.overrides || {}).map(([key, value]) =>
     `<span class="action-chip">${escapeText(key.replace(/_/g, " "))}: ${escapeText(value)}</span>`).join("");
+  const targets = [
+    ["diabetes", "Diabetes"],
+    ["heart_disease", "Heart disease"],
+    ["stroke", "Stroke"],
+  ];
+  const driverGroups = targets.map(([target, name]) => {
+    const drivers = (result.feature_impact_changes?.[target] || []).slice(0, 3);
+    const rows = drivers.map((driver) => {
+      const directionClass = driver.impact_change > 0 ? "driver-positive" : driver.impact_change < 0 ? "driver-negative" : "";
+      return `<li class="feature-driver-row">
+        <span class="feature-driver-copy"><strong>${escapeText(driver.feature)}</strong><small>${signedPercentage(driver.before_impact)} → ${signedPercentage(driver.after_impact)}</small></span>
+        <span class="feature-impact ${directionClass}">${signedPercentage(driver.impact_change)}</span>
+      </li>`;
+    }).join("");
+    return `<article class="simulation-driver-group"><h4>${name}</h4><ul>${rows || '<li class="empty-hint">No material feature-impact change.</li>'}</ul></article>`;
+  }).join("");
   container.innerHTML = `
     <div class="card-title-row"><div><p class="eyebrow">WHAT-IF RESULTS · ${escapeText(result.horizon_label)}</p><h3>Before vs. simulated</h3></div><span class="status-badge status-neutral">Hypothetical</span></div>
     <p>Changes are applied to a copy of the saved current state. The saved twin state and patient record are unchanged.</p>
     <div class="simulation-overrides">${overrides || '<span class="action-chip">No parameter changes</span>'}</div>
-    <div class="comparison-table-wrap"><table class="comparison-table"><thead><tr><th>Disease</th><th>Before · risk</th><th>After · risk</th><th>Probability change</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    <div class="comparison-table-wrap"><table class="comparison-table"><thead><tr><th>Disease</th><th>Before · risk</th><th>After · risk</th><th>Probability change</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <section class="simulation-drivers"><div class="drivers-heading"><div><p class="eyebrow">FEATURE-LEVEL EXPLANATION</p><h3>What drove the change?</h3></div><span>Contribution shift · percentage points</span></div><div class="simulation-driver-grid">${driverGroups}</div></section>`;
   container.classList.remove("hidden");
 }
 
@@ -514,6 +532,48 @@ function renderRiskCards(risk) {
   });
 }
 
+function renderRiskDrivers(explanations = {}) {
+  const container = $("#riskDriverGrid");
+  container.replaceChildren();
+  const targets = [
+    ["diabetes", "Diabetes"],
+    ["heart_disease", "Heart disease"],
+    ["stroke", "Stroke"],
+  ];
+  targets.forEach(([target, name]) => {
+    const card = document.createElement("article");
+    card.className = `risk-driver-card risk-driver-${target}`;
+    const heading = document.createElement("h4");
+    heading.textContent = name;
+    const features = explanations?.[target] || [];
+    const list = document.createElement("ul");
+    features.slice(0, 3).forEach((feature) => {
+      const item = document.createElement("li");
+      item.className = "feature-driver-row";
+      const copy = document.createElement("span");
+      copy.className = "feature-driver-copy";
+      const label = document.createElement("strong");
+      label.textContent = feature.feature;
+      const method = document.createElement("small");
+      method.textContent = `${feature.method === "shap" ? "SHAP" : "Approx."} · value ${feature.patient_value}`;
+      copy.append(label, method);
+      const impact = document.createElement("span");
+      impact.className = `feature-impact ${feature.impact > 0 ? "driver-positive" : feature.impact < 0 ? "driver-negative" : ""}`;
+      impact.textContent = signedPercentage(feature.impact);
+      item.append(copy, impact);
+      list.append(item);
+    });
+    if (!features.length) {
+      const empty = document.createElement("li");
+      empty.className = "empty-hint";
+      empty.textContent = "No feature explanation available.";
+      list.append(empty);
+    }
+    card.append(heading, list);
+    container.append(card);
+  });
+}
+
 function renderVitals(twin) {
   const record = twin.latest_record || {};
   const wearable = twin.latest_wearable || {};
@@ -564,7 +624,7 @@ async function refreshExplain() {
       indexAxis: "y",
       maintainAspectRatio: false,
       responsive: true,
-      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (context) => `Impact: ${Number(context.raw).toFixed(4)}` } } },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (context) => `${factors[context.dataIndex]?.direction === "increases_risk" ? "Increases" : "Decreases"} risk: ${signedPercentage(context.raw)}` } } },
       scales: {
         x: { grid: { color: "#edf1f5" }, ticks: { color: "#8290a0", font: { size: 10 } }, border: { display: false } },
         y: { grid: { display: false }, ticks: { color: "#596b80", font: { size: 10 } }, border: { display: false } },

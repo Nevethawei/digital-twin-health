@@ -76,11 +76,42 @@ class SimulationRequest(BaseModel):
     horizon_label: str = "6 months"
 
 
+class FeatureImpact(BaseModel):
+    feature: str
+    feature_key: str
+    impact: float
+    direction: Literal["increases_risk", "decreases_risk", "neutral"]
+    patient_value: Any
+    method: Literal["shap", "feature_ablation"]
+
+
+class FeatureImpactChange(BaseModel):
+    feature: str
+    feature_key: str
+    before_impact: float
+    after_impact: float
+    impact_change: float
+    direction: Literal["increases_risk", "decreases_risk", "neutral"]
+    before_value: Optional[Any] = None
+    after_value: Optional[Any] = None
+    method: Literal["shap", "feature_ablation"]
+
+
 class RiskScores(BaseModel):
     diabetes_risk: float
     heart_disease_risk: float
     stroke_risk: float
     overall_risk_band: str
+    feature_explanations: Dict[str, List[FeatureImpact]] = Field(default_factory=dict)
+
+
+class SimulationResult(BaseModel):
+    horizon: str
+    actions_applied: List[str]
+    baseline_risk: RiskScores
+    simulated_risk: RiskScores
+    deltas: Dict[str, float]
+    feature_impact_changes: Dict[str, List[FeatureImpactChange]]
 
 
 class ExplanationOut(BaseModel):
@@ -188,6 +219,7 @@ class TwinSimulation(BaseModel):
     after: TwinRiskAssessment
     probability_changes: Dict[str, float]
     risk_level_changes: Dict[str, Dict[str, str]]
+    feature_impact_changes: Dict[str, List[FeatureImpactChange]] = Field(default_factory=dict)
     created_at: datetime
 
     class Config:

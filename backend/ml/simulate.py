@@ -10,6 +10,7 @@ simulate treatments on the virtual patient before applying them for real.
 """
 import copy
 from ml.predict import build_feature_row, predict_risks
+from ml.explain import compare_feature_impacts, explain_risks
 
 MED_EFFECTS = {
     "reduce_insulin": {"glucose": +18},
@@ -48,6 +49,10 @@ def apply_scenario(patient, record, lifestyle, wearable, scenario) -> dict:
     """
     baseline_row = build_feature_row(patient, record, lifestyle, wearable)
     baseline_risk = predict_risks(baseline_row)
+    baseline_explanations = explain_risks(baseline_row, top_k=None)
+    baseline_risk["feature_explanations"] = {
+        target: factors[:5] for target, factors in baseline_explanations.items()
+    }
 
     sim = SimPatient(patient, record, lifestyle, wearable)
     applied = []
@@ -113,6 +118,10 @@ def apply_scenario(patient, record, lifestyle, wearable, scenario) -> dict:
 
     sim_row = build_feature_row(sim.patient, sim.record, sim.lifestyle, sim.wearable)
     sim_risk = predict_risks(sim_row)
+    simulated_explanations = explain_risks(sim_row, top_k=None)
+    sim_risk["feature_explanations"] = {
+        target: factors[:5] for target, factors in simulated_explanations.items()
+    }
 
     deltas = {
         "diabetes_risk_change": round(sim_risk["diabetes_risk"] - baseline_risk["diabetes_risk"], 4),
@@ -126,4 +135,9 @@ def apply_scenario(patient, record, lifestyle, wearable, scenario) -> dict:
         "baseline_risk": baseline_risk,
         "simulated_risk": sim_risk,
         "deltas": deltas,
+        "feature_impact_changes": compare_feature_impacts(
+            baseline_explanations,
+            simulated_explanations,
+            top_k=5,
+        ),
     }

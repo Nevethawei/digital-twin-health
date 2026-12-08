@@ -6,7 +6,7 @@ database setup - perfect for a student / IEEE demo project.
 import os
 
 from sqlalchemy import (
-    create_engine, Column, Integer, String, Float, DateTime, ForeignKey, JSON
+    create_engine, Column, Integer, String, Float, DateTime, ForeignKey, JSON, inspect, text
 )
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 from datetime import datetime
@@ -122,6 +122,7 @@ class TwinSimulationRun(Base):
     after_risk = Column(JSON, nullable=False)
     probability_changes = Column(JSON, nullable=False)
     risk_level_changes = Column(JSON, nullable=False)
+    feature_impact_changes = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     patient = relationship("Patient", back_populates="twin_simulation_runs")
@@ -158,6 +159,12 @@ class TelegramLink(Base):
 
 def init_db():
     Base.metadata.create_all(bind=engine)
+    columns = {column["name"] for column in inspect(engine).get_columns("twin_simulation_runs")}
+    if "feature_impact_changes" not in columns:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "ALTER TABLE twin_simulation_runs ADD COLUMN feature_impact_changes JSON"
+            ))
 
 
 def get_db():

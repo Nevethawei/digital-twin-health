@@ -24,7 +24,7 @@ from predict import (
     predict_risks,
     models_available,
 )
-from ml.explain import explain_risk
+from ml.explain import compare_feature_impacts, explain_risk, explain_risks
 from ml.simulate import apply_scenario
 from ml.forecast import forecast_risk
 from ml.genai_summary import generate_summary
@@ -289,8 +289,16 @@ def _risk_level(probability: float) -> str:
     return "high"
 
 
-def _assess_twin_risk(parameters: sc.TwinParameters) -> dict:
-    risks = predict_risks(build_feature_row_from_parameters(parameters.dict()))
+def _risk_with_explanations(feature_row, top_k=5) -> dict:
+    return {
+        **predict_risks(feature_row),
+        "feature_explanations": explain_risks(feature_row, top_k=top_k),
+    }
+
+
+def _assess_twin_risk(parameters: sc.TwinParameters, top_k=5) -> dict:
+    feature_row = build_feature_row_from_parameters(parameters.dict())
+    risks = _risk_with_explanations(feature_row, top_k=top_k)
     return {
         **risks,
         "risk_levels": {
@@ -362,8 +370,19 @@ def run_twin_simulation(
     overrides = payload.overrides.dict(exclude_unset=True, exclude_none=True)
     after_values.update(overrides)
     after_parameters = sc.TwinParameters(**after_values)
-    before = _assess_twin_risk(before_parameters)
-    after = _assess_twin_risk(after_parameters)
+    before = _assess_twin_risk(before_parameters, top_k=None)
+    after = _assess_twin_risk(after_parameters, top_k=None)
+    feature_impact_changes = compare_feature_impacts(
+        before["feature_explanations"],
+        after["feature_explanations"],
+        top_k=5,
+    )
+    before["feature_explanations"] = {
+        target: factors[:5] for target, factors in before["feature_explanations"].items()
+    }
+    after["feature_explanations"] = {
+        target: factors[:5] for target, factors in after["feature_explanations"].items()
+    }
     probability_changes = {
         key: round(after[key] - before[key], 4)
         for key in ("diabetes_risk", "heart_disease_risk", "stroke_risk")
@@ -383,6 +402,7 @@ def run_twin_simulation(
         after_risk=after,
         probability_changes=probability_changes,
         risk_level_changes=risk_level_changes,
+        feature_impact_changes=feature_impact_changes,
     )
     session.add(run)
     session.commit()
@@ -398,6 +418,7 @@ def run_twin_simulation(
         "after": run.after_risk,
         "probability_changes": run.probability_changes,
         "risk_level_changes": run.risk_level_changes,
+        "feature_impact_changes": run.feature_impact_changes,
         "created_at": run.created_at,
     }
 
@@ -428,6 +449,7 @@ def twin_simulation_history(
             "after": run.after_risk,
             "probability_changes": run.probability_changes,
             "risk_level_changes": run.risk_level_changes,
+            "feature_impact_changes": run.feature_impact_changes or {},
             "created_at": run.created_at,
         }
         for run in runs
@@ -438,7 +460,7 @@ def twin_simulation_history(
 def get_risk(patient_id: int, session: Session = Depends(db.get_db)):
     patient, record, wearable, lifestyle = _gather_twin_inputs(session, patient_id)
     row = build_feature_row(patient, record, lifestyle, wearable)
-    return predict_risks(row)
+    return _risk_with_explanations(row)
 
 
 @app.get("/api/patients/{patient_id}/explain")
@@ -450,7 +472,7 @@ def get_explanation(patient_id: int, target: str = "heart_disease", session: Ses
     return {"target": target, "top_factors": explain_risk(target, row)}
 
 
-@app.post("/api/patients/{patient_id}/simulate")
+@app.post("/api/patients/{patient_id}/simulate", response_model=sc.SimulationResult)
 def simulate(patient_id: int, scenario: sc.SimulationRequest, session: Session = Depends(db.get_db)):
     patient, record, wearable, lifestyle = _gather_twin_inputs(session, patient_id)
     result = apply_scenario(patient, record, lifestyle, wearable, scenario)
@@ -481,7 +503,7 @@ def summary(patient_id: int, session: Session = Depends(db.get_db)):
 def digital_twin_state(patient_id: int, session: Session = Depends(db.get_db)):
     patient, record, wearable, lifestyle = _gather_twin_inputs(session, patient_id)
     row = build_feature_row(patient, record, lifestyle, wearable)
-    risk = predict_risks(row)
+    risk = _risk_with_explanations(row)
 
     twin_health_index = round(100 * (1 - (risk["diabetes_risk"] + risk["heart_disease_risk"] + risk["stroke_risk"]) / 3), 1)
     if twin_health_index >= 80:

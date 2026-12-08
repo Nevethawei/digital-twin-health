@@ -14,9 +14,9 @@ existing digital-twin papers stop at.
 
 | # | Feature | Where it lives |
 |---|---------|-----------------|
-| 1 | **Explainable AI (SHAP)** — shows *why* the model predicted a risk, not just a number | `backend/ml/explain.py` |
+| 1 | **Risk explainability** — SHAP probability contributions for all three disease models, with per-feature ablation fallback when an estimator is unsupported | `backend/ml/explain.py` |
 | 2 | **GenAI-style plain-language health summary** (offline template, upgradeable to Claude API) | `backend/ml/genai_summary.py` |
-| 3 | **Persistent patient twin state and what-if simulator** — timestamped state/run history with before/after disease-risk comparisons | `backend/main.py`, `backend/database.py` |
+| 3 | **Persistent patient twin state and what-if simulator** — timestamped state/run history with before/after disease-risk and feature-impact comparisons | `backend/main.py`, `backend/database.py` |
 | 4 | **Centralized model inference** — the latest saved patient record is assembled and scored by the three trained classifiers | `backend/predict.py` |
 | 5 | **Multi-horizon risk forecasting** — 30 days / 6 months / 1 year projections | `backend/ml/forecast.py` |
 | 6 | **Twin Health Index** — single composite score + color-coded avatar for at-a-glance status | `backend/main.py` → `/digital-twin` |

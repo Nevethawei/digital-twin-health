@@ -143,6 +143,22 @@ button { cursor: pointer; }
 .risk-stroke .risk-track span { background: #6597ed; }
 .risk-card > p { margin: 8px 0 0; color: #98a4b2; font-size: 9px; }
 .risk-card > p .risk-level { float: right; color: #6e7c8e; font-weight: 700; }
+.risk-drivers-panel { margin-top: 14px; padding: 16px 17px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--shadow); }
+.drivers-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.drivers-heading .eyebrow { margin-bottom: 4px; }
+.drivers-heading h3 { margin: 0; color: #33475e; font: 700 12px "Manrope", sans-serif; }
+.drivers-heading > span { color: #99a5b3; font-size: 8px; text-align: right; }
+.risk-driver-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 11px; }
+.risk-driver-card { min-width: 0; padding: 10px 11px; border: 1px solid #edf1f5; border-radius: 8px; background: #fbfcfe; }
+.risk-driver-card h4, .simulation-driver-group h4 { margin: 0; color: #4a5e75; font-size: 9px; font-weight: 700; }
+.risk-driver-card ul, .simulation-driver-group ul { display: grid; gap: 8px; margin: 9px 0 0; padding: 0; list-style: none; }
+.feature-driver-row { display: flex; align-items: center; justify-content: space-between; gap: 7px; min-width: 0; }
+.feature-driver-copy { min-width: 0; display: grid; gap: 3px; }
+.feature-driver-copy strong { overflow: hidden; color: #53647a; font-size: 8px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.feature-driver-copy small { color: #a0aab6; font-size: 7px; }
+.feature-impact { flex: 0 0 auto; color: #728196; font-size: 8px; font-weight: 700; white-space: nowrap; }
+.feature-impact.driver-positive { color: #c65a62; }
+.feature-impact.driver-negative { color: #23876e; }
 .summary-card { margin-top: 14px; padding: 18px 19px; }
 .card-title-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .title-with-icon { display: flex; align-items: center; gap: 10px; }
@@ -248,6 +264,10 @@ select:focus, input:focus, textarea:focus { border-color: #8eb3f4; box-shadow: 0
 .risk-level-unknown { background: #eef1f5; color: #758397; }
 .comparison-table-wrap { overflow-x: auto; }
 .simulation-overrides { margin-top: 8px; }
+.simulation-drivers { margin-top: 18px; padding-top: 14px; border-top: 1px solid #edf1f5; }
+.simulation-driver-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 10px; }
+.simulation-driver-group { min-width: 0; padding: 10px; border: 1px solid #edf1f5; border-radius: 8px; background: #fbfcfe; }
+.simulation-driver-group .empty-hint { font-size: 8px; }
 .comparison-table td .risk-level-pill { margin-left: 4px; }
 .twin-trajectory-card { margin-bottom: 14px; }
 .twin-trajectory-wrap { height: min(320px, 42vh); min-height: 220px; margin-top: 14px; }
@@ -340,6 +360,8 @@ select:focus, input:focus, textarea:focus { border-color: #8eb3f4; box-shadow: 0
   .dashboard-tab { font-size: 9px; }
   .tab-panel { padding-top: 20px; }
   .risk-grid { gap: 8px; }
+  .risk-driver-grid, .simulation-driver-grid { grid-template-columns: 1fr; }
+  .risk-drivers-panel { padding: 13px; }
   .risk-card { padding: 11px 10px; }
   .risk-icon { width: 21px; height: 21px; }
   .risk-card-heading { gap: 5px; }

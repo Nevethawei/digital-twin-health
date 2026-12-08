@@ -150,10 +150,16 @@ def predict_patient(patient_id: int, session=None) -> dict:
             .order_by(WearableReading.timestamp.desc(), WearableReading.id.desc())
             .first()
         )
+        feature_row = build_feature_row(patient, record, lifestyle, wearable)
+        try:
+            from .ml.explain import explain_risks
+        except ImportError:
+            from ml.explain import explain_risks
         return {
             "patient_id": patient.id,
             "patient_name": patient.name,
-            **predict_risks(build_feature_row(patient, record, lifestyle, wearable)),
+            **predict_risks(feature_row),
+            "feature_explanations": explain_risks(feature_row),
         }
     finally:
         if owns_session:
