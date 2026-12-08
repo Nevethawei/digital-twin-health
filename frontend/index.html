@@ -110,7 +110,9 @@
         <nav class="dashboard-tabs" aria-label="Patient dashboard sections" role="tablist">
           <button class="dashboard-tab active" role="tab" aria-selected="true" data-panel="overview">Overview &amp; Risk</button>
           <button class="dashboard-tab" role="tab" aria-selected="false" data-panel="explain">SHAP Explainability</button>
+          <button class="dashboard-tab" role="tab" aria-selected="false" data-panel="twin-state">Twin State</button>
           <button class="dashboard-tab" role="tab" aria-selected="false" data-panel="simulator">What-If Simulator</button>
+          <button class="dashboard-tab" role="tab" aria-selected="false" data-panel="twin-history">Twin History</button>
           <button class="dashboard-tab" role="tab" aria-selected="false" data-panel="forecast">30d / 6m / 1y Forecast</button>
           <button class="dashboard-tab" role="tab" aria-selected="false" data-panel="vitals">Update Vitals &amp; Lifestyle</button>
           <button class="dashboard-tab" role="tab" aria-selected="false" data-panel="notes">Patient Notes</button>
@@ -185,30 +187,45 @@
         </section>
 
         <section class="tab-panel hidden" id="panel-simulator" role="tabpanel">
-          <div class="panel-intro"><div><p class="eyebrow">SCENARIO PLANNER</p><h2>What-if simulator</h2><p class="panel-description">Explore hypothetical changes without altering the patient’s saved record.</p></div></div>
-          <form id="simulatorForm" class="surface-card simulator-card">
-            <div class="simulator-section">
-              <div class="form-section-heading"><span class="step-number">01</span><div><h3>Risk factors</h3><p>Adjust values from the current baseline.</p></div></div>
-              <div class="slider-grid">
-                <label class="range-field"><span>Glucose change <output id="simGlucoseOutput">0 mg/dL</output></span><input id="simGlucose" type="range" min="-50" max="50" step="5" value="0"></label>
-                <label class="range-field"><span>Systolic BP change <output id="simBpOutput">0 mmHg</output></span><input id="simBp" type="range" min="-30" max="30" step="2" value="0"></label>
-                <label class="range-field"><span>Cholesterol change <output id="simCholOutput">0 mg/dL</output></span><input id="simChol" type="range" min="-80" max="80" step="5" value="0"></label>
-                <label class="range-field"><span>BMI change <output id="simBmiOutput">0.0</output></span><input id="simBmi" type="range" min="-5" max="5" step="0.5" value="0"></label>
-                <label class="range-field"><span>Stress change <output id="simStressOutput">0 points</output></span><input id="simStress" type="range" min="-4" max="4" step="1" value="0"></label>
-              </div>
-            </div>
-            <div class="simulator-section">
-              <div class="form-section-heading"><span class="step-number">02</span><div><h3>Lifestyle scenario</h3><p>Try a new habit or activity level.</p></div></div>
-              <div class="slider-grid lifestyle-sliders">
-                <label class="range-field"><span>Exercise days per week <output id="simExerciseOutput">3 days</output></span><input id="simExerciseDays" type="range" min="0" max="7" step="1" value="3"></label>
-                <label class="range-field"><span>Sleep per night <output id="simSleepOutput">7 hours</output></span><input id="simSleep" type="range" min="4" max="10" step="0.5" value="7"></label>
-                <label class="toggle-field"><span><strong>Quit smoking</strong><small>Simulate a smoke-free lifestyle</small></span><input id="simQuitSmoking" type="checkbox"><i aria-hidden="true"></i></label>
-              </div>
-              <p class="inline-note">Sleep is shown as scenario context; it is not an input to the currently trained risk models. Exercise days map to the model’s activity categories.</p>
-            </div>
-            <div class="simulator-actions"><span class="inline-note">Scenarios are not saved to the patient record.</span><button class="button button-primary" id="runSimulation" type="submit">Run simulation <span aria-hidden="true">→</span></button></div>
+          <div class="panel-intro"><div><p class="eyebrow">SCENARIO PLANNER</p><h2>What-if simulation</h2><p class="panel-description">Change twin parameters to explore a hypothetical outcome. Simulation inputs never update the saved twin state.</p></div></div>
+          <form id="twinSimulationForm" class="surface-card twin-form">
+            <div class="twin-form-heading"><div><p class="eyebrow">SIMULATED CHANGES</p><h3>Adjust parameters for this scenario</h3></div><span class="patient-id-pill" id="simulationPatientId">Patient —</span></div>
+            <div class="parameter-grid" id="simulationParameterFields"></div>
+            <label class="horizon-field">Scenario horizon<input name="horizon_label" type="text" value="6 months" maxlength="80"></label>
+            <div class="twin-form-actions"><p class="inline-note">Values start from the saved current state. Only changed values are sent as overrides.</p><button class="button button-primary" id="runTwinSimulation" type="submit">Run what-if <span aria-hidden="true">→</span></button></div>
           </form>
-          <div class="surface-card sim-results hidden" id="simulationResults" aria-live="polite"></div>
+          <div class="surface-card sim-results hidden" id="twinSimulationResults" aria-live="polite"></div>
+        </section>
+
+        <section class="tab-panel hidden" id="panel-twin-state" role="tabpanel">
+          <div class="panel-intro"><div><p class="eyebrow">PATIENT TWIN</p><h2>Baseline &amp; current state</h2><p class="panel-description">Load the latest saved snapshot, edit the reference baseline or current values, and save a timestamped state snapshot.</p></div></div>
+          <form id="twinStateForm" class="surface-card twin-form">
+            <div class="twin-form-heading"><div><p class="eyebrow">PATIENT ID <span id="twinStatePatientId">—</span></p><h3>Digital twin parameters</h3></div><button class="button button-quiet button-small" id="loadTwinState" type="button">Load saved state</button></div>
+            <div class="parameter-section">
+              <div class="form-section-heading"><span class="step-number">01</span><div><h3>Baseline</h3><p>Reference values for this patient’s twin.</p></div></div>
+              <div class="parameter-grid" id="baselineParameterFields"></div>
+            </div>
+            <div class="parameter-section">
+              <div class="form-section-heading"><span class="step-number">02</span><div><h3>Current</h3><p>Latest values used as the starting point for what-if simulations.</p></div></div>
+              <div class="parameter-grid" id="currentParameterFields"></div>
+            </div>
+            <div class="twin-form-actions"><p class="inline-note">Saving creates a history snapshot. It does not change the patient’s clinical record.</p><button class="button button-primary" id="saveTwinState" type="submit">Save twin state</button></div>
+          </form>
+          <p class="twin-state-updated" id="twinStateUpdated" aria-live="polite"></p>
+        </section>
+
+        <section class="tab-panel hidden" id="panel-twin-history" role="tabpanel">
+          <div class="panel-intro"><div><p class="eyebrow">LONGITUDINAL VIEW</p><h2>Twin history &amp; risk trajectory</h2><p class="panel-description">Review saved state snapshots and simulated outcomes over time for the selected patient.</p></div><button class="button button-quiet button-small" id="refreshTwinHistory" type="button">Refresh history</button></div>
+          <article class="surface-card chart-card twin-trajectory-card">
+            <div class="chart-legend"><span><i class="key-diabetes"></i>Diabetes</span><span><i class="key-heart"></i>Heart disease</span><span><i class="key-stroke"></i>Stroke</span></div>
+            <div class="chart-wrap twin-trajectory-wrap"><canvas id="twinTrajectoryChart" aria-label="Simulated risk trajectory over time"></canvas></div>
+            <p class="empty-hint hidden" id="twinTrajectoryEmpty">Run a what-if simulation to start a risk trajectory.</p>
+            <p class="chart-footnote">Each point shows the after-risk from a saved simulation run. Snapshot records are listed below.</p>
+          </article>
+          <div class="twin-history-grid">
+            <article class="surface-card twin-history-card"><div class="card-title-row"><div><p class="eyebrow">SAVED STATES</p><h3>Patient snapshots</h3></div></div><div class="history-list" id="twinStateHistory" aria-live="polite"><p class="empty-hint">Select a patient to load twin state history.</p></div></article>
+            <article class="surface-card twin-history-card"><div class="card-title-row"><div><p class="eyebrow">WHAT-IF RUNS</p><h3>Simulation history</h3></div></div><div class="history-list" id="twinSimulationHistory" aria-live="polite"><p class="empty-hint">Select a patient to load simulation history.</p></div></article>
+          </div>
         </section>
 
         <section class="tab-panel hidden" id="panel-forecast" role="tabpanel">

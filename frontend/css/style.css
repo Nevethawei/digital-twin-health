@@ -223,6 +223,53 @@ select:focus, input:focus, textarea:focus { border-color: #8eb3f4; box-shadow: 0
 .change-bad { color: #cb555e !important; font-weight: 700; }
 .action-chip { display: inline-block; margin: 5px 5px 0 0; padding: 5px 8px; border-radius: 5px; background: #f3f6fa; color: #69798c; font-size: 9px; }
 
+.twin-form { padding: 19px 20px; }
+.twin-form-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 17px; }
+.twin-form-heading .eyebrow { margin-bottom: 4px; }
+.twin-form-heading h3 { margin: 0; font: 700 14px "Manrope", sans-serif; }
+.patient-id-pill { padding: 6px 9px; border-radius: 99px; background: #eff4fc; color: #5b78a0; font-size: 9px; font-weight: 700; white-space: nowrap; }
+.parameter-section { padding: 17px 0; border-top: 1px solid #edf1f5; }
+.parameter-section .form-section-heading { margin-bottom: 13px; }
+.parameter-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.parameter-field { min-width: 0; display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 4px 5px; color: #617185; font-size: 9px; font-weight: 600; }
+.parameter-field > small { color: #a1acb9; font-size: 8px; font-weight: 400; }
+.parameter-field input, .parameter-field select { grid-column: 1 / -1; width: 100%; height: 34px; margin-top: 1px; padding: 0 9px; font-size: 10px; }
+.parameter-checkbox { min-height: 34px; display: flex; align-items: center; gap: 8px; color: #617185; font-size: 9px; font-weight: 600; }
+.parameter-checkbox input { width: 15px; height: 15px; margin: 0; accent-color: #4a80d9; }
+.horizon-field { display: grid; grid-template-columns: auto minmax(130px, 220px); align-items: center; gap: 12px; margin-top: 15px; color: #617185; font-size: 10px; font-weight: 600; }
+.horizon-field input { height: 34px; padding: 0 9px; font-size: 10px; }
+.twin-form-actions { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-top: 19px; padding-top: 15px; border-top: 1px solid #edf1f5; }
+.twin-state-updated { min-height: 14px; margin: 9px 2px; color: #8d9aaa; font-size: 9px; }
+.risk-level-pill { display: inline-flex; align-items: center; margin-left: 5px; padding: 3px 6px; border-radius: 99px; font-size: 8px; font-weight: 700; line-height: 1.2; text-transform: capitalize; white-space: nowrap; }
+.risk-level-low { background: #e7f6f1; color: #27856b; }
+.risk-level-moderate { background: #fff4dc; color: #a8791d; }
+.risk-level-elevated { background: #fff0e4; color: #bd6b2d; }
+.risk-level-high { background: #fdebed; color: #bf535c; }
+.risk-level-unknown { background: #eef1f5; color: #758397; }
+.comparison-table-wrap { overflow-x: auto; }
+.simulation-overrides { margin-top: 8px; }
+.comparison-table td .risk-level-pill { margin-left: 4px; }
+.twin-trajectory-card { margin-bottom: 14px; }
+.twin-trajectory-wrap { height: min(320px, 42vh); min-height: 220px; margin-top: 14px; }
+.twin-history-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.twin-history-card { min-width: 0; padding: 17px 18px; }
+.twin-history-card .card-title-row { margin-bottom: 11px; }
+.history-list { display: grid; gap: 8px; max-height: 390px; overflow-y: auto; }
+.history-item { padding: 11px 12px; border: 1px solid #edf1f5; border-radius: 8px; background: #fbfcfe; }
+.history-item > time, .history-item-heading time { color: #98a4b2; font-size: 8px; }
+.history-item > p, .history-item-heading + p { margin: 6px 0 3px; color: #53647a; font-size: 9px; line-height: 1.6; }
+.history-item > small { color: #98a4b2; font-size: 8px; line-height: 1.5; }
+.history-item-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.history-item-heading strong { color: #43566e; font-size: 9px; }
+.history-item details { margin-top: 8px; }
+.history-item details > summary { color: #4a78b8; cursor: pointer; font-size: 8px; font-weight: 700; }
+.history-state-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 8px; }
+.history-state-details > div > strong { color: #53647a; font-size: 8px; }
+.history-state-details p { display: grid; gap: 3px; margin: 4px 0 0; color: #8795a6; font-size: 8px; }
+.history-run-details { margin-top: 5px; }
+.history-run-details .comparison-table { margin-top: 6px; font-size: 8px; }
+.history-run-details .comparison-table th, .history-run-details .comparison-table td { padding: 6px 4px; }
+
 .data-form { margin-bottom: 14px; padding: 19px 20px; }
 .section-icon { width: 29px; height: 29px; display: grid; place-items: center; border-radius: 9px; background: #eff4fc; color: #5a7db6; font-size: 15px; }
 .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 0 0 17px; }
@@ -326,6 +373,13 @@ select:focus, input:focus, textarea:focus { border-color: #8eb3f4; box-shadow: 0
   .simulator-section > .inline-note { margin-left: 0; }
   .simulator-card { padding: 0 14px; }
   .simulator-actions { align-items: flex-start; flex-direction: column; padding: 14px 0; }
+  .twin-form { padding: 15px; }
+  .parameter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .twin-form-actions { align-items: flex-start; flex-direction: column; }
+  .horizon-field { grid-template-columns: 1fr; gap: 6px; }
+  .twin-history-grid { grid-template-columns: 1fr; }
+  .history-state-details { grid-template-columns: 1fr; }
+  .twin-trajectory-wrap { height: 280px; }
   .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 9px; }
   .field-wide { grid-column: 1 / -1; }
   .data-form { padding: 15px; }
